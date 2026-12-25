@@ -38,6 +38,10 @@ Work in small steps and explain each one in plain, non-technical words.
    - `sh quiettv.sh install <IP> "<apps>"`: the home screen. Ask me
      which apps I watch, and list the TV's apps with
      `adb shell pm list packages -3` to find their package names.
+   - `sh quiettv.sh theme <IP> <look> "<widgets>"`: how the home screen
+     looks. Show me the five looks from the README (quiet, glass,
+     shelf, midnight, paper) and the widgets, and ask which I want. Or leave
+     it to me: the TV asks the first time QuietTV opens.
 
 5. Rules you must never break:
    - Never turn off or uninstall the TV's own home screen

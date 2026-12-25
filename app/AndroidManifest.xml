@@ -48,6 +48,10 @@
         <activity android:name=".AppsActivity" android:exported="false"
             android:excludeFromRecents="true" android:screenOrientation="landscape" />
 
+        <!-- The one-time setup: pick a look and widgets. Shown the first time QuietTV opens. -->
+        <activity android:name=".WelcomeActivity" android:exported="false"
+            android:excludeFromRecents="true" android:screenOrientation="landscape" />
+
         <!-- The Home-button guard. Turned on by `quiettv.sh install`, or in Settings > Accessibility. -->
         <service android:name=".HomeGuard" android:exported="true"
             android:label="QuietTV Home button"

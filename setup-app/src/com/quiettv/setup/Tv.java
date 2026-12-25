@@ -192,8 +192,8 @@ final class Tv {
         return Install.DONE;
     }
 
-    /** Puts the chosen apps on QuietTV's home screen and shows it (as a home task). */
-    void showHome(List<String> apps) throws Exception {
+    /** Puts the chosen apps on QuietTV's home screen, in the chosen look, and shows it (as a home task). */
+    void showHome(List<String> apps, String look) throws Exception {
         StringBuilder sb = new StringBuilder();
         for (String p : apps) {
             check(p);
@@ -203,6 +203,7 @@ final class Tv {
         String cmd = "am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "
                 + QUIETTV + "/.HomeActivity --es stamp " + System.currentTimeMillis();
         if (sb.length() > 0) cmd += " --es apps " + sb;
+        if (look != null && look.matches("[a-z]+")) cmd += " --es theme " + look;
         adb.shell(cmd);
     }
 

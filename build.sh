@@ -27,6 +27,8 @@ BT=$(ls -d "$SDK"/build-tools/3[4-9]* 2>/dev/null | sort -V | tail -1)
 # One version for both apps, from the home screen's manifest.
 VC=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' app/AndroidManifest.xml | head -1)
 VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/AndroidManifest.xml | head -1)
+# Nightly builds add a suffix, like 1.3.0-nightly.20270115: VERSION_NAME overrides the name (never the code).
+VN=${VERSION_NAME:-$VN}
 
 # The signing key is made on the first build. Keep it: updates must be signed with the same key.
 # (Releases are signed in CI with the release key: KEYSTORE and KEYSTORE_PASS.)

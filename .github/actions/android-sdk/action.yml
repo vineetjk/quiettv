@@ -1,0 +1,16 @@
+# Java 17 and the Android SDK pieces build.sh needs (platform 34, build-tools 34). Shared by the workflows.
+name: Android SDK
+description: Sets up Java 17 and Android platform 34 with build-tools 34.0.0
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: "17"
+    - name: Install Android platform 34 and build-tools 34
+      shell: bash
+      run: |
+        SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        yes | "$SDKM" --licenses > /dev/null || true
+        "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null

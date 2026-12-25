@@ -20,6 +20,8 @@ Smart TVs get slower over time. The home screen fills up with ads and recommenda
 
 QuietTV gives you a clean home screen with just **your apps, your HDMI inputs and Settings**, and a script that switches off the junk. Everything is reversible.
 
+Pick the look you like (five of them, including **Glass**, a modern take on Apple TV), add a few **widgets**, and you're done: the first time QuietTV opens, it walks you through it with the remote.
+
 ## How it's different
 
 Most tools replace the TV's home screen by switching off Google TV's own one. On some TVs that makes Android crash and restart over and over. It happened on the Acer TV this project was built on.
@@ -64,8 +66,36 @@ You need a computer on the same Wi-Fi as your TV.
 | `sh quiettv.sh undo <ip>` | Puts your TV back exactly the way it was. |
 | `sh quiettv.sh report <ip>` | Collects details to paste into an issue when you need help. |
 | `sh quiettv.sh dev <ip> <github-user> [green\|teal]` | Turns on Dev mode: your GitHub contribution graph on the home screen. `dev <ip> off` turns it off. |
+| `sh quiettv.sh theme <ip> <look> [widgets]` | Sets the look (`quiet`, `glass`, `shelf`, `midnight` or `paper`) and, if you like, the widgets: `"month,world,countdown,note,storage,uptime"` or `none`. |
 
 Every change is asked about first and saved in a list on the TV. That's how `status`, `reapply` and `undo` work from any computer.
+
+## Looks
+
+The first time QuietTV opens, it asks you to **pick your TV's look**, then which **widgets** you'd like. Change either any time from the **✦ QuietTV** tile. (Set up from a phone? QuietTV Setup asks for the look, and the TV asks about widgets.)
+
+| Look | What it's like |
+|---|---|
+| **Quiet** | The classic QuietTV look: deep navy, a big clock and rows of apps. |
+| **Glass** | A modern take on Apple TV, after its 2025 redesign. The focused app's art fills the whole screen like a poster. Your apps sit on a frosted-glass dock near the bottom, and the time and your widgets float on the same glass, which softly blurs the art behind it. Icons lift, tilt toward where you came from and catch the light as you move. |
+| **Shelf** | A big preview of the focused app on top and a dock of rounded app tiles below, in the style of Apple TV. The background glows in the colours of the app you're on. |
+| **Midnight** | True black with soft amber, made for OLED TVs and dark rooms. |
+| **Paper** | A light, airy look for bright living rooms. |
+
+## Widgets
+
+Small cards on the home screen. They work **offline** (no accounts, no internet) and never take focus, so they never get in the way of the remote.
+
+| Widget | Shows |
+|---|---|
+| **Calendar** | This week, with today marked. |
+| **World clock** | The time in another city (pick from 20). |
+| **Countdown** | Days left until a date you pick: a trip, a birthday, a launch. |
+| **Note** | A short note of your own, like the Wi-Fi password for guests. |
+| **Storage** | Free space on the TV, with a bar that turns red when it's nearly full. |
+| **TV on for** | How long since the TV last restarted. Some TVs get slow after days on. |
+
+The home screen shows as many as fit (four in the Quiet, Midnight and Paper looks, two in Glass and Shelf). While Dev mode is on, its graph takes their place, in the rows layout (in your look's colours).
 
 ## Using it on the TV
 
@@ -109,19 +139,30 @@ Someone (the author or someone else from the community) will help you sort it ou
 - Apps are only **turned off**, never deleted.
 - QuietTV never touches what the TV needs to run: Google Play, Settings, the keyboard, Bluetooth, HDMI inputs, the TV's own home screen or setup app. The full list is in [`lists/protected.txt`](lists/protected.txt).
 - The Home-button helper only sees the Home key and which app opened. It can't read your screen or what you type. [Source](app/src/com/quiettv/home/HomeGuard.java)
-- QuietTV only goes online when **Dev mode** is on, and then only to github.com to read your public contribution calendar. With Dev mode off, it makes no network requests at all.
+- QuietTV only goes online when **Dev mode** is on, and then only to github.com to read your public contribution calendar. With Dev mode off, it makes no network requests at all. Widgets never go online.
 - Tested on an Acer Google TV (Android 14). Other TVs should work, but use it at your own risk.
 
 ## Build it yourself
 
 ```sh
 sh build.sh                       # needs Java 17 and the Android SDK (platform 34)
+sh test/run.sh                    # unit tests (just Java, no Android SDK)
 sh quiettv.sh install <ip>        # installs your own build
 ```
 
 `build.sh` makes two apps: `out/quiettv.apk` (the home screen, for the TV) and `out/quiettv-setup.apk` (QuietTV Setup, for phones). The phone app writes the same list of changes on the TV as `quiettv.sh`, so the two can be mixed.
 
-New versions are released automatically: bump the version in `app/AndroidManifest.xml` and push to `main`. GitHub Actions builds, signs and publishes both apps, and updates the [setup guide](https://vineetjk.github.io/quiettv/) (`site/`).
+## Releases
+
+Every build goes through GitHub Actions; nothing is built by hand.
+
+| What | When | Where |
+|---|---|---|
+| **Check build** | Every push and pull request: script checks, unit tests and a full build of both apps | The run's artifacts |
+| **Nightly** (pre-release) | Every night at 2 AM IST, when `main` has changed since the last one. Run it any time from *Actions → nightly → Run workflow*. | [`nightly`](https://github.com/vineetjk/quiettv/releases/tag/nightly), replaced each time |
+| **Stable** | When the version in `app/AndroidManifest.xml` is bumped on `main` | [Latest release](https://github.com/vineetjk/quiettv/releases/latest), plus the [setup guide](https://vineetjk.github.io/quiettv/) (`site/`) |
+
+Nightlies are signed with the same key as stable releases, so the two install over each other. "Latest" download links, the setup guide and QuietTV Setup always use the latest **stable** release.
 
 ## Thanks
 

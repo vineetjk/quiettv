@@ -1,0 +1,98 @@
+# Nightly builds: every night, if main has changed since the last one, builds both apps from main, signs
+# them with the release key and replaces the "nightly" pre-release. Stable releases (build.yml) are untouched:
+# "latest" links, the setup guide and the QuietTV Setup phone app keep pointing at the latest stable release.
+# Run it by hand from the Actions tab (Run workflow) to get a nightly build right away.
+name: nightly
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 20:30 UTC, 2 AM in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    # Only the original repository has the release key; forks skip this.
+    if: github.repository == 'vineetjk/quiettv'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0 # the tags, for the notes
+
+      - name: Has main changed since the last nightly?
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(git rev-parse HEAD)
+          last=$(git ls-remote origin refs/tags/nightly | cut -f1)
+          echo "sha=$head" >> "$GITHUB_OUTPUT"
+          if [ "$head" = "$last" ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            echo "Nothing new on main since the last nightly."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.changed.outputs.build == 'true'
+        uses: ./.github/actions/android-sdk
+
+      - name: Test
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          sh -n quiettv.sh
+          sh test/run.sh
+
+      - name: Build the signed APKs
+        if: steps.changed.outputs.build == 'true'
+        id: build
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+        run: |
+          [ -n "$RELEASE_KEYSTORE_BASE64" ] || { echo "The RELEASE_KEYSTORE_BASE64 secret isn't set."; exit 1; }
+          base=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' app/AndroidManifest.xml | head -1)
+          v="$base-nightly.$(date -u +%Y%m%d)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          KEYSTORE="$RUNNER_TEMP/release.jks" KEYSTORE_PASS="$RELEASE_KEYSTORE_PASS" VERSION_NAME="$v" sh build.sh
+          rm -f "$RUNNER_TEMP/release.jks"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify out/quiettv.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify out/quiettv-setup.apk
+
+      - name: Replace the nightly pre-release
+        if: steps.changed.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.build.outputs.version }}
+          SHA: ${{ steps.changed.outputs.sha }}
+        run: |
+          mkdir -p dist
+          cp out/quiettv.apk out/quiettv-setup.apk dist/
+          (cd dist && sha256sum quiettv.apk > quiettv.apk.sha256 && sha256sum quiettv-setup.apk > quiettv-setup.apk.sha256)
+          gh release delete nightly --cleanup-tag --yes 2>/dev/null || true
+          git push origin :refs/tags/nightly 2>/dev/null || true
+          since=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          changes=$(git log --no-merges --format='- %s' "$since..HEAD" | head -40)
+          cat > notes.md <<NOTES
+          The newest QuietTV, built from main ($(git log -1 --format=%h) on $(date -u '+%Y-%m-%d')). It has the latest changes but
+          hasn't had the testing a stable release gets. For everyday use, pick the [latest stable release](https://github.com/$GITHUB_REPOSITORY/releases/latest).
+
+          Signed with the same key as the stable releases, so it installs over them (and they install over it).
+
+          **Changes since the last stable release:**
+
+          $changes
+          NOTES
+          gh release create nightly dist/quiettv.apk dist/quiettv.apk.sha256 dist/quiettv-setup.apk dist/quiettv-setup.apk.sha256 \
+            --prerelease --latest=false --target "$SHA" --title "QuietTV nightly $V" --notes-file notes.md

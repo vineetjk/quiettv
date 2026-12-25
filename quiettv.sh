@@ -10,6 +10,8 @@
 #   sh quiettv.sh undo    <TV_IP>             put everything back the way it was
 #   sh quiettv.sh report  <TV_IP>             details to paste into a GitHub issue if you need help
 #   sh quiettv.sh dev     <TV_IP> <github-user> [green|teal]   Dev mode: your GitHub graph on the home screen
+#   sh quiettv.sh theme   <TV_IP> <look> [widgets]   look: quiet, glass, shelf, midnight or paper; widgets =
+#                                             "month,world,countdown,note,storage,uptime" (or none)
 #
 # Every change is asked about first (YES=1 answers yes to everything) and written to a list on the TV,
 # so `reapply` and `undo` work from any computer. Apps are turned off, never uninstalled. QuietTV never
@@ -30,7 +32,7 @@ die() {
   exit 1
 }
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 connect() {
   case "$1" in
@@ -375,6 +377,29 @@ cmd_dev() {
   else echo "Dev mode is on for @$user. The graph appears on the home screen in a few seconds (QuietTV reads github.com)."; fi
 }
 
+# ------------------------------------------------------------------------------------------ theme
+
+# The home screen's look (and, optionally, its widgets), set from the computer. The same looks and widgets
+# can be picked with the remote: the first time QuietTV opens, or later from its ✦ QuietTV tile.
+cmd_theme() {
+  look=${1:-}; widgets=${2:-}
+  case "$look" in
+    quiet|glass|shelf|midnight|paper) set -- --es theme "$look" ;;
+    *) die "Usage: sh quiettv.sh theme <TV_IP> quiet|glass|shelf|midnight|paper [\"month,world,countdown,note,storage,uptime\"|none]" ;;
+  esac
+  if [ -n "$widgets" ]; then
+    [ "$widgets" = none ] && widgets=""
+    for w in $(printf '%s' "$widgets" | tr ',' ' '); do
+      case "$w" in month|world|countdown|note|storage|uptime) ;; *) die "Unknown widget: $w" ;; esac
+    done
+    set -- "$@" --es widgets "${widgets:-none}"
+  fi
+  tv pm list packages "$PKG" | grep -qx "package:$PKG" || die "Install QuietTV first: sh quiettv.sh install $TV"
+  tv am start -a android.intent.action.MAIN -c android.intent.category.HOME -n "$PKG/.HomeActivity" \
+    --es stamp "$(date +%s)" "$@" >/dev/null
+  echo "QuietTV now uses the $look look. Press Home on your remote to see it."
+}
+
 # ------------------------------------------------------------------------------------------ report
 
 # Everything a helper needs to understand a problem, as Markdown for a GitHub issue. Leaves out the
@@ -437,5 +462,6 @@ case "$command" in
   undo) cmd_undo ;;
   report) cmd_report ;;
   dev) cmd_dev "${1:-}" "${2:-}" ;;
+  theme) cmd_theme "${1:-}" "${2:-}" ;;
   *) usage ;;
 esac

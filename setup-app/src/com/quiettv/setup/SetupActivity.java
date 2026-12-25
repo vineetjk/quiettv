@@ -55,6 +55,7 @@ public class SetupActivity extends Activity {
     private Tv tv;
     private String ip;
     private int kind = 0;
+    private int look = 0;
     private int freeBefore = -1;
 
     interface Task { void run() throws Exception; }
@@ -120,7 +121,7 @@ public class SetupActivity extends Activity {
     }
 
     private void whichTv() {
-        page("Step 1 of 6");
+        page("Step 1 of 7");
         title("Which TV do you have?");
         RadioGroup g = new RadioGroup(this);
         for (int i = 0; i < Guide.KINDS.length; i++) {
@@ -143,7 +144,7 @@ public class SetupActivity extends Activity {
     }
 
     private void developerMode() {
-        page("Step 2 of 6");
+        page("Step 2 of 7");
         title("Turn on developer mode");
         body("Use the TV remote for this. It's a one-time thing.");
         card(numbered(Guide.developerSteps(kind)));
@@ -152,7 +153,7 @@ public class SetupActivity extends Activity {
     }
 
     private void findTv() {
-        page("Step 3 of 6");
+        page("Step 3 of 7");
         title("Find your TV");
         body("Make sure this phone is on the same Wi-Fi as the TV.");
         primary("Search my Wi-Fi", () -> work("Looking for TVs on your Wi-Fi...", () -> {
@@ -185,7 +186,7 @@ public class SetupActivity extends Activity {
     }
 
     private void found(List<String> hosts) {
-        page("Step 3 of 6");
+        page("Step 3 of 7");
         if (hosts.isEmpty()) {
             title("No TV found");
             body("Nothing on this Wi-Fi answered. Check that USB debugging (and Network debugging, if your TV has it) "
@@ -221,7 +222,7 @@ public class SetupActivity extends Activity {
             final boolean hasChanges = !tv.journal().isEmpty();
             if (freeBefore < 0) freeBefore = free;
             runOnUiThread(() -> {
-                page("Step 4 of 6");
+                page("Step 4 of 7");
                 title("Connected to your TV");
                 card(facts(new String[][] {
                     {"TV", model},
@@ -239,7 +240,7 @@ public class SetupActivity extends Activity {
         load(() -> {
             final List<Lists.Safe> offer = tv.junkToOffer();
             runOnUiThread(() -> {
-                page("Step 5 of 6");
+                page("Step 5 of 7");
                 title("Turn off junk apps");
                 if (offer.isEmpty()) {
                     body("Nothing to turn off: your TV is already clean.");
@@ -274,7 +275,7 @@ public class SetupActivity extends Activity {
                 if (tv.isOn(p) && !tv.powerExempt(p)) limitable.add(p);
             }
             runOnUiThread(() -> {
-                page("Step 5 of 6");
+                page("Step 5 of 7");
                 title("Make it snappier");
                 LinearLayout list = new LinearLayout(this);
                 list.setOrientation(LinearLayout.VERTICAL);
@@ -340,7 +341,7 @@ public class SetupActivity extends Activity {
             final List<String> apps = tv.tvApps();
             final List<String> user = tv.userApps();
             runOnUiThread(() -> {
-                page("Step 6 of 6");
+                page("Step 6 of 7");
                 title("Your home screen");
                 body("Tick the apps you watch. They'll be the tiles on your QuietTV home screen. You can change them "
                         + "later on the TV: hold OK on a tile.");
@@ -356,14 +357,39 @@ public class SetupActivity extends Activity {
                     boxes.add(checkRow(list, Tv.name(p), p, likely));
                 }
                 card(list);
-                primary("Install QuietTV", () -> {
+                primary("Next", () -> {
                     List<String> chosen = new ArrayList<>();
                     for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) chosen.add(order.get(i));
-                    install(chosen, false);
+                    go(() -> pickLook(chosen));
                 });
                 secondary("Skip the home screen", () -> go(this::done));
             });
         });
+    }
+
+    /** The last step: how the home screen looks. The TV then offers widgets the first time it opens. */
+    private void pickLook(final List<String> apps) {
+        page("Step 7 of 7");
+        title("Pick your TV's look");
+        body("How your QuietTV home screen looks. You can change it later on the TV, from the ✦ QuietTV tile.");
+        RadioGroup g = new RadioGroup(this);
+        for (int i = 0; i < Guide.LOOKS.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setId(i + 1);
+            r.setText(Guide.LOOKS[i]);
+            r.setTextColor(TEXT);
+            r.setTextSize(17);
+            r.setButtonTintList(ColorStateList.valueOf(ACCENT));
+            r.setPadding(dp(6), dp(10), 0, 0);
+            g.addView(r);
+            TextView h = text(Guide.LOOK_HINTS[i], 13, MUTED);
+            h.setPadding(dp(38), 0, 0, dp(8));
+            g.addView(h);
+        }
+        g.check(look + 1);
+        g.setOnCheckedChangeListener((group, id) -> look = id - 1);
+        card(g);
+        primary("Install QuietTV", () -> install(apps, false));
     }
 
     private void install(final List<String> apps, final boolean replace) {
@@ -383,7 +409,7 @@ public class SetupActivity extends Activity {
                 return;
             }
             if (r == Tv.Install.FAILED) throw new IOException("The TV wouldn't install QuietTV: " + detail);
-            tv.showHome(apps);
+            tv.showHome(apps, Guide.LOOK_IDS[look]);
             tv.guardOnNow();
             runOnUiThread(() -> go(this::done));
         });
@@ -397,7 +423,7 @@ public class SetupActivity extends Activity {
                 page(null);
                 title("All set");
                 body(guard ? "Press Home on your TV remote: QuietTV opens. Your TV's own home screen is still there underneath "
-                        + "(\"Original home\" opens it)." : "Your TV is cleaned up.");
+                        + "(\"Original home\" opens it). The first time, it asks which widgets you'd like." : "Your TV is cleaned up.");
                 card(facts(new String[][] {
                     {"Free memory before", freeBefore + " MB"},
                     {"Free memory now", free + " MB"},
