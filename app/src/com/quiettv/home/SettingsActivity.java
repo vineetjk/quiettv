@@ -2,6 +2,7 @@ package com.quiettv.home;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,9 +18,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** QuietTV's own settings: Dev mode, the GitHub username and the graph colours. Remote-friendly. */
+/** QuietTV's own settings: the look, widgets, Dev mode, the GitHub username and the graph colours. Remote-friendly. */
 public class SettingsActivity extends Activity {
-    static final String DEV = "dev", GITHUB = "github", PALETTE = "palette", UI_VERSION = "ui_version";
+    static final String DEV = "dev", GITHUB = "github", PALETTE = "palette", UI_VERSION = "ui_version",
+            THEME = "theme", SETUP_DONE = "setup_done", LOOK_CHOSEN = "look_chosen";
+    private ScrollView scroll;
+    private TextView title;
+    private ImageView logo;
     private LinearLayout list;
     private int focusIndex;
 
@@ -28,7 +33,10 @@ public class SettingsActivity extends Activity {
     }
 
     static int[] palette(SharedPreferences p) {
-        return "teal".equals(p.getString(PALETTE, "green")) ? ContribGraph.TEAL : ContribGraph.GREEN;
+        int[] pal = ("teal".equals(p.getString(PALETTE, "green")) ? ContribGraph.TEAL : ContribGraph.GREEN).clone();
+        // Empty days are a faint white; on a light theme they're a faint grey instead.
+        if (Ui.theme.light) pal[0] = Ui.CARD_EDGE;
+        return pal;
     }
 
     /** Tells the home screen to rebuild itself next time it shows. */
@@ -38,7 +46,8 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ScrollView scroll = new ScrollView(this);
+        Ui.useSaved(this);
+        scroll = new ScrollView(this);
         scroll.setBackground(Ui.background(this));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -48,10 +57,9 @@ public class SettingsActivity extends Activity {
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_logo);
+        logo = new ImageView(this);
         head.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        TextView title = Ui.text(this, "QuietTV settings", 28, Ui.TEXT);
+        title = Ui.text(this, "QuietTV settings", 28, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         title.setPadding(dp(14), 0, 0, 0);
         head.addView(title);
@@ -63,12 +71,39 @@ public class SettingsActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, new LinearLayout.LayoutParams(dp(660), -2));
         setContentView(scroll);
-        build();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        build(); // the look or the widgets may have just changed in the setup screens
     }
 
     private void build() {
         final SharedPreferences p = Apps.prefs(this);
+        Theme theme = Ui.useSaved(this);
+        scroll.setBackground(Ui.background(this));
+        title.setTextColor(Ui.TEXT);
+        logo.setImageDrawable(Ui.logo(this));
         list.removeAllViews();
+        row("Look", "How your home screen looks. " + theme.blurb, theme.name,
+                v -> open(v, WelcomeActivity.LOOK));
+        java.util.List<String> chosen = Widgets.chosen(p);
+        row("Widgets", "Small cards on the home screen: the week, a world clock, a countdown, a note and more.",
+                chosen.isEmpty() ? "None" : chosen.size() + " on", v -> open(v, WelcomeActivity.WIDGETS));
+        if (chosen.contains(WidgetText.NOTE))
+            row("Note", "What the Note widget says.", p.getString(Widgets.NOTE_TEXT, "").isEmpty() ? "Not set" : "Edit",
+                    v -> ask(v, "Note", "Wi-Fi: Home-5G, password on the fridge", p.getString(Widgets.NOTE_TEXT, ""), false, s -> {
+                        p.edit().putString(Widgets.NOTE_TEXT, s).apply();
+                        return true;
+                    }));
+        if (chosen.contains(WidgetText.COUNTDOWN)) {
+            String when = p.getString(Widgets.COUNTDOWN_DATE, "");
+            row("Countdown", "What you're counting down to, and when.",
+                    when.isEmpty() ? "Not set" : p.getString(Widgets.COUNTDOWN_LABEL, "") + "  " + when, this::askCountdown);
+        }
+        if (chosen.contains(WidgetText.WORLD))
+            row("World clock city", "Which city the World clock shows.",
+                    WidgetText.cityName(p.getString(Widgets.ZONE, "Europe/London")), this::askCity);
         boolean dev = devOn(p);
         row("Dev mode", "Show your GitHub contribution graph on the home screen. While it's on, QuietTV goes online to github.com only.",
                 dev ? "On" : "Off", v -> {
@@ -88,13 +123,84 @@ public class SettingsActivity extends Activity {
                     });
             row("Refresh contributions now", "QuietTV refreshes by itself every 3 hours.", "", v -> refresh());
         }
+        row("Run the first-time setup again", "Pick a look and widgets step by step, like the first time.", "",
+                v -> open(v, null));
         row("About QuietTV", "Free and open source: github.com/vineetjk/quiettv", version(), null);
-        View target = focusIndex < list.getChildCount() ? list.getChildAt(focusIndex) : list.getChildAt(0);
-        target.requestFocus();
+        View target = focusIndex >= 0 && focusIndex < list.getChildCount() ? list.getChildAt(focusIndex) : list.getChildAt(0);
+        if (target != null) target.requestFocus();
+    }
+
+    /** Opens the setup screens: one step (LOOK or WIDGETS), or the whole setup when step is null. */
+    private void open(View v, String step) {
+        focusIndex = list.indexOfChild(v);
+        Intent i = new Intent(this, WelcomeActivity.class);
+        if (step != null) i.putExtra(WelcomeActivity.ONLY, step);
+        startActivity(i);
+    }
+
+    interface Answer {
+        /** Return false to keep the dialog's answer from being saved (after saying why). */
+        boolean save(String s);
+    }
+
+    /** A one-line text box on the remote's keyboard. */
+    private void ask(final View row, String heading, String hint, String current, boolean dateField, final Answer answer) {
+        final EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(dateField ? InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE
+                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setHint(hint);
+        field.setText(current);
+        field.setSelection(field.getText().length());
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(field, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(heading)
+                .setView(box)
+                .setPositiveButton("Save", (d, w) -> {
+                    if (!answer.save(field.getText().toString().trim())) return;
+                    changed(Apps.prefs(this));
+                    rebuildKeepingFocus(row);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askCountdown(final View row) {
+        final SharedPreferences p = Apps.prefs(this);
+        ask(row, "Counting down to...", "Goa trip", p.getString(Widgets.COUNTDOWN_LABEL, ""), false, label -> {
+            p.edit().putString(Widgets.COUNTDOWN_LABEL, label).apply();
+            ask(row, "Which day? (year-month-day)", "2027-01-26", p.getString(Widgets.COUNTDOWN_DATE, ""), true, when -> {
+                if (WidgetText.parseDate(when) == null) {
+                    Toast.makeText(this, "Type the date like 2027-01-26 (year-month-day).", Toast.LENGTH_LONG).show();
+                    return false;
+                }
+                p.edit().putString(Widgets.COUNTDOWN_DATE, WidgetText.parseDate(when).toString()).apply();
+                return true;
+            });
+            return true;
+        });
+    }
+
+    private void askCity(final View row) {
+        final SharedPreferences p = Apps.prefs(this);
+        final String[] names = new String[WidgetText.CITIES.length];
+        for (int i = 0; i < names.length; i++) names[i] = WidgetText.CITIES[i].substring(0, WidgetText.CITIES[i].indexOf('|'));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("World clock city")
+                .setItems(names, (d, which) -> {
+                    String c = WidgetText.CITIES[which];
+                    p.edit().putString(Widgets.ZONE, c.substring(c.indexOf('|') + 1)).apply();
+                    changed(p);
+                    rebuildKeepingFocus(row);
+                })
+                .show();
     }
 
     private void rebuildKeepingFocus(View v) {
-        focusIndex = list.indexOfChild(v);
+        int i = list.indexOfChild(v);
+        if (i >= 0) focusIndex = i;
         build();
     }
 
@@ -144,35 +250,9 @@ public class SettingsActivity extends Activity {
     // ------------------------------------------------------------------ one focusable row
 
     private void row(String title, String detail, String value, View.OnClickListener click) {
-        final LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(18), dp(12), dp(18), dp(12));
-        r.setFocusable(true);
-        final GradientDrawable bg = Ui.card(this, 14);
-        r.setBackground(bg);
-        LinearLayout text = new LinearLayout(this);
-        text.setOrientation(LinearLayout.VERTICAL);
-        final TextView t = Ui.text(this, title, 16, Ui.TEXT);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        final TextView d = Ui.text(this, detail, 12, Ui.MUTED);
-        d.setPadding(0, dp(4), 0, 0);
-        d.setLineSpacing(0, 1.1f);
-        text.addView(t);
-        text.addView(d);
-        r.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView v = Ui.text(this, value, 15, Ui.ACCENT);
-        v.setPadding(dp(16), 0, 0, 0);
-        r.addView(v);
-        r.setOnFocusChangeListener((view, has) -> {
-            bg.setColor(has ? Ui.FOCUS_BG : Ui.CARD);
-            t.setTextColor(has ? Ui.FOCUS_FG : Ui.TEXT);
-            d.setTextColor(has ? 0xFF4B5565 : Ui.MUTED);
-            v.setTextColor(has ? 0xFF0F766E : Ui.ACCENT);
-        });
-        if (click != null) r.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(10);
-        list.addView(r, lp);
+        list.addView(Ui.row(this, title, detail, value, click), lp);
     }
 
     private String version() {

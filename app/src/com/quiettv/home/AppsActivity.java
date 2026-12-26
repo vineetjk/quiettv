@@ -26,6 +26,7 @@ public class AppsActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         final boolean pick = getIntent().getBooleanExtra(PICK, false);
+        Ui.useSaved(this);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackground(Ui.background(this));

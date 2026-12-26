@@ -1,8 +1,10 @@
-# Checks every push and pull request. On main:
+# Checks every push and pull request: the scripts, the lists, the unit tests and a full build of both apps.
+# On main:
 #  - when app/AndroidManifest.xml has a versionName that hasn't been released yet, builds both apps
-#    (the TV home screen and the QuietTV Setup phone app), signs them and publishes a GitHub Release;
+#    (the TV home screen and the QuietTV Setup phone app), signs them and publishes a stable GitHub Release;
 #  - publishes the setup guide in site/ to GitHub Pages.
 # To release: bump android:versionCode and android:versionName, then push to main.
+# Between stable releases, nightly.yml publishes a "nightly" pre-release whenever main has changed.
 name: build
 
 on:
@@ -41,16 +43,10 @@ jobs:
           done
           echo "lists ok"
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
+      - uses: ./.github/actions/android-sdk
 
-      - name: Install Android platform 34 and build-tools 34
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Unit tests
+        run: sh test/run.sh
 
       - name: Build (with a throwaway key)
         run: sh build.sh
@@ -63,6 +59,7 @@ jobs:
           manifest=$("$BT/aapt2" dump xmltree out/quiettv.apk --file AndroidManifest.xml)
           echo "$manifest" | grep -q 'android.intent.category.HOME' || { echo "HOME intent filter missing"; exit 1; }
           echo "$manifest" | grep -q 'android.accessibilityservice.AccessibilityService' || { echo "Home guard missing"; exit 1; }
+          echo "$manifest" | grep -q 'WelcomeActivity' || { echo "First-run setup missing"; exit 1; }
           "$BT/apksigner" verify out/quiettv-setup.apk
           "$BT/aapt2" dump badging out/quiettv-setup.apk | head -1
           setup=$("$BT/aapt2" dump xmltree out/quiettv-setup.apk --file AndroidManifest.xml)
@@ -83,6 +80,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the tags, for the release notes
 
       - name: Is this version released yet?
         id: version
@@ -97,10 +96,7 @@ jobs:
           fi
 
       - if: steps.version.outputs.new == 'true'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
+        uses: ./.github/actions/android-sdk
 
       - name: Build the signed APK
         if: steps.version.outputs.new == 'true'
@@ -109,9 +105,6 @@ jobs:
           RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
         run: |
           [ -n "$RELEASE_KEYSTORE_BASE64" ] || { echo "The RELEASE_KEYSTORE_BASE64 secret isn't set (forks can't release)."; exit 1; }
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           KEYSTORE="$RUNNER_TEMP/release.jks" KEYSTORE_PASS="$RELEASE_KEYSTORE_PASS" sh build.sh
           rm -f "$RUNNER_TEMP/release.jks"
@@ -132,9 +125,12 @@ jobs:
           cp lists/*.txt dist/quiettv/lists/
           cp out/quiettv.apk dist/quiettv/
           (cd dist && zip -qr "quiettv-$V.zip" quiettv)
+          # Notes from the last stable release, so the moving "nightly" pre-release isn't taken as the last one.
+          prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          set -- --title "QuietTV $V" --generate-notes --target "$GITHUB_SHA" --latest
+          [ -n "$prev" ] && set -- "$@" --notes-start-tag "$prev"
           gh release create "v$V" dist/quiettv.apk dist/quiettv.apk.sha256 \
-            dist/quiettv-setup.apk dist/quiettv-setup.apk.sha256 "dist/quiettv-$V.zip" \
-            --title "QuietTV $V" --generate-notes --target "$GITHUB_SHA"
+            dist/quiettv-setup.apk dist/quiettv-setup.apk.sha256 "dist/quiettv-$V.zip" "$@"
 
   pages:
     needs: [check, release]
